@@ -24,8 +24,12 @@ export class ProfileModalComponent implements OnChanges {
   queryBusqueda: string = '';
   resultadosBusqueda: any[] = [];
   perfilTabActive: number = 0;
-  iconosPerfil: string[] = ['🛡️', '⚔️', '💀', '👽', '🚀', '⭐', '🥷', '♥️', '♦️', '♣️', '♠️'];
+  // Estándar:
+  // iconosPerfil: string[] = ['🛡️', '⚔️', '💀', '👽', '🚀', '⭐', '🥷', '♥️', '♦️', '♣️', '♠️'];
+  // Halloween:
   // iconosPerfil: string[] = ['🎃', '👻', '💀', '🧛', '🧙', '🧟', '🕷️', '🦇', '🍬', '🕯️', '🕸️', '⚰️'];
+  // Navidad 🎄🎅❄️:
+  iconosPerfil: string[] = ['🎅', '🎄', '⛄', '🎁', '🔔', '⭐', '🕯️', '❄️'];
   showReplay: boolean = false;
   replayPartidaId: string = '';
   private closeReplayHandler: (() => void) | null = null;

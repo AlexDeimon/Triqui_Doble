@@ -21,11 +21,15 @@ import confetti from 'canvas-confetti';
 
 export class TableroComponent implements OnInit, OnDestroy {
   public GameRole = GameRole;
-  public coloresDisponibles: string[] = ['#e94560', '#4597e9', '#ffb52a', '#28a745', '#9b59b6', '#00f2fe'];
-  public emojisDisponibles: string[] = ['X', 'O', '🛡️', '⚔️', '💀', '👽', '🚀', '⭐', '♥️', '♦️', '♣️', '♠️'];
+  // public coloresDisponibles: string[] = ['#e94560', '#4597e9', '#ffb52a', '#28a745', '#9b59b6', '#00f2fe'];
+  // public emojisDisponibles: string[] = ['X', 'O', '🛡️', '⚔️', '💀', '👽', '🚀', '⭐', '♥️', '♦️', '♣️', '♠️'];
 
   // public coloresDisponibles: string[] = ['#ff7518', '#8b00ff', '#39ff14', '#b30000', '#00e5ff', '#e6e6fa'];
   // public emojisDisponibles: string[] = ['🎃','👻','💀','🧛','🧙','🧟','🕷️','🦇','🍬','🕯️','🕸️','⚰️'];
+
+  // Navidad 🎄🎅❄️:
+  public coloresDisponibles: string[] = ['#e63946', '#2d6a4f', '#ffd166', '#00b4d8', '#ffffff', '#9b5de5'];
+  public emojisDisponibles: string[] = ['🎅', '🎄', '⛄', '🎁', '🔔', '⭐', '🕯️', '❄️'];
 
   animarPatron = signal<boolean>(false);
   gameState = signal<estadoJuego | null>(null);
@@ -733,6 +737,7 @@ export class TableroComponent implements OnInit, OnDestroy {
 
   lanzarConfeti() {
     try {
+      /* Modo Estándar:
       confetti({
         particleCount: 100,
         spread: 70,
@@ -755,9 +760,9 @@ export class TableroComponent implements OnInit, OnDestroy {
           zIndex: 99999
         });
       }, 250);
-      /*
-      const halloweenColors = ['#ff7518', '#8b00ff', '#39ff14', '#ffffff', '#ff0055'];
+      */
 
+      /* Modo Halloween
       confetti({
         particleCount: 90,
         spread: 80,
@@ -800,7 +805,53 @@ export class TableroComponent implements OnInit, OnDestroy {
           zIndex: 99999
         });
       }, 260);
-*/
+      */
+
+      // Modo Navidad
+      const christmasColors = ['#e63946', '#2d6a4f', '#ffd166', '#00b4d8', '#ffffff'];
+
+      confetti({
+        particleCount: 90,
+        spread: 80,
+        origin: { y: 0.6 },
+        colors: christmasColors,
+        zIndex: 99999
+      });
+
+      setTimeout(() => {
+        const snowflakeShape = confetti.shapeFromText({ text: '❄️', scalar: 2.2 });
+        const giftShape = confetti.shapeFromText({ text: '🎁', scalar: 2.2 });
+        const treeShape = confetti.shapeFromText({ text: '🎄', scalar: 2.2 });
+        const starShape = confetti.shapeFromText({ text: '⭐', scalar: 2.2 });
+
+        confetti({
+          particleCount: 25,
+          angle: 60,
+          spread: 60,
+          origin: { x: 0 },
+          shapes: [snowflakeShape, giftShape, treeShape, starShape],
+          scalar: 2.2,
+          zIndex: 99999
+        });
+
+        confetti({
+          particleCount: 25,
+          angle: 120,
+          spread: 60,
+          origin: { x: 1 },
+          shapes: [snowflakeShape, giftShape, treeShape, starShape],
+          scalar: 2.2,
+          zIndex: 99999
+        });
+
+        confetti({
+          particleCount: 50,
+          spread: 100,
+          origin: { y: 0.5 },
+          colors: christmasColors,
+          zIndex: 99999
+        });
+      }, 260);
     } catch (e) {
       console.error('Error lanzando confeti:', e);
     }
