@@ -6,6 +6,43 @@ import { z } from 'zod';
 
 const escapeRegExp = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+class FriendTxError extends Error {
+  constructor(status, msg) {
+    super(msg);
+    this.status = status;
+  }
+}
+
+const runFriendTransaction = async (res, fn) => {
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(() => fn(session));
+    return true;
+  } catch (error) {
+    if (error instanceof FriendTxError) {
+      res.status(error.status).json({ msg: error.message });
+      return false;
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+};
+
+const removerRelacionAmistad = (res, userA, userB) =>
+  runFriendTransaction(res, async (session) => {
+    await Usuario.updateOne(
+      { username: userA },
+      { $pull: { amigos: { username: userB } } },
+      { session }
+    );
+    await Usuario.updateOne(
+      { username: userB },
+      { $pull: { amigos: { username: userA } } },
+      { session }
+    );
+  });
+
 const usernameSchema = z.string().trim().min(3).max(10).regex(/^[a-zA-Z0-9_]+$/);
 
 const registroSchema = z.object({
@@ -127,21 +164,32 @@ export const enviarSolicitudAmistad = async (req, res) => {
 
   if (usernameOrigen === usernameDestino) return res.status(400).json({ msg: 'No puedes agregarte a ti mismo' });
 
-  const origen = await Usuario.findOne({ username: usernameOrigen });
-  const destino = await Usuario.findOne({ username: usernameDestino });
+  const ok = await runFriendTransaction(res, async (session) => {
+    const origen = await Usuario.findOne({ username: usernameOrigen }, '_id', { session });
+    const destino = await Usuario.findOne({ username: usernameDestino }, '_id', { session });
 
-  if (!origen || !destino) return res.status(404).json({ msg: 'Usuario no encontrado' });
+    if (!origen || !destino) throw new FriendTxError(404, 'Usuario no encontrado');
 
-  const yaSolicitado = origen.amigos.find(a => a.username === usernameDestino);
-  if (yaSolicitado) return res.status(400).json({ msg: 'Ya hay una relación pendiente o existente' });
+    const resOrigen = await Usuario.updateOne(
+      { _id: origen._id, 'amigos.username': { $ne: usernameDestino } },
+      { $push: { amigos: { usuario: destino._id, username: usernameDestino, estado: 'solicitado' } } },
+      { session }
+    );
+    if (resOrigen.modifiedCount === 0) {
+      throw new FriendTxError(400, 'Ya hay una relación pendiente o existente');
+    }
 
-  origen.amigos.push({ usuario: destino._id, username: usernameDestino, estado: 'solicitado' });
-  destino.amigos.push({ usuario: origen._id, username: usernameOrigen, estado: 'pendiente' });
+    const resDestino = await Usuario.updateOne(
+      { _id: destino._id, 'amigos.username': { $ne: usernameOrigen } },
+      { $push: { amigos: { usuario: origen._id, username: usernameOrigen, estado: 'pendiente' } } },
+      { session }
+    );
+    if (resDestino.modifiedCount === 0) {
+      throw new FriendTxError(400, 'Ya hay una relación pendiente o existente');
+    }
+  });
 
-  await origen.save();
-  await destino.save();
-
-  res.json({ msg: 'Solicitud enviada' });
+  if (ok) res.json({ msg: 'Solicitud enviada' });
 };
 
 export const aceptarSolicitudAmistad = async (req, res) => {
@@ -149,42 +197,51 @@ export const aceptarSolicitudAmistad = async (req, res) => {
   if (!parsed.success) return res.status(400).json({ msg: 'Datos inválidos' });
   const { usernameAcepta, usernameAmigo } = parsed.data;
 
-  const acepta = await Usuario.findOne({ username: usernameAcepta });
-  const amigo = await Usuario.findOne({ username: usernameAmigo });
-  if (!acepta || !amigo) return res.status(404).json({ msg: 'Usuario no encontrado' });
+  if (usernameAcepta === usernameAmigo) return res.status(400).json({ msg: 'Datos inválidos' });
 
-  const relAcepta = acepta.amigos.find(a => a.username === usernameAmigo);
-  const relAmigo = amigo.amigos.find(a => a.username === usernameAcepta);
+  const ok = await runFriendTransaction(res, async (session) => {
+    const acepta = await Usuario.findOne({ username: usernameAcepta }, '_id', { session });
+    const amigo = await Usuario.findOne({ username: usernameAmigo }, '_id', { session });
+    if (!acepta || !amigo) throw new FriendTxError(404, 'Usuario no encontrado');
 
-  if (relAcepta) relAcepta.estado = 'aceptado';
-  if (relAmigo) relAmigo.estado = 'aceptado';
+    const resAcepta = await Usuario.updateOne(
+      { _id: acepta._id, amigos: { $elemMatch: { username: usernameAmigo, estado: 'pendiente' } } },
+      { $set: { 'amigos.$.estado': 'aceptado' } },
+      { session }
+    );
+    if (resAcepta.modifiedCount === 0) {
+      throw new FriendTxError(404, 'Solicitud de amistad no encontrada');
+    }
 
-  await acepta.save();
-  await amigo.save();
+    const resAmigo = await Usuario.updateOne(
+      { _id: amigo._id, amigos: { $elemMatch: { username: usernameAcepta, estado: 'solicitado' } } },
+      { $set: { 'amigos.$.estado': 'aceptado' } },
+      { session }
+    );
+    if (resAmigo.modifiedCount === 0) {
+      throw new FriendTxError(404, 'Solicitud de amistad no encontrada');
+    }
+  });
 
-  res.json({ msg: 'Solicitud aceptada' });
+  if (ok) res.json({ msg: 'Solicitud aceptada' });
 };
 
 export const rechazarSolicitudAmistad = async (req, res) => {
   const parsed = z.object({ usernameRechaza: usernameSchema, usernameAmigo: usernameSchema }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ msg: 'Datos inválidos' });
   const { usernameRechaza, usernameAmigo } = parsed.data;
-  
-  await Usuario.updateOne({ username: usernameRechaza }, { $pull: { amigos: { username: usernameAmigo } } });
-  await Usuario.updateOne({ username: usernameAmigo }, { $pull: { amigos: { username: usernameRechaza } } });
 
-  res.json({ msg: 'Solicitud rechazada' });
+  const ok = await removerRelacionAmistad(res, usernameRechaza, usernameAmigo);
+  if (ok) res.json({ msg: 'Solicitud rechazada' });
 };
 
 export const eliminarAmigo = async (req, res) => {
   const parsed = z.object({ usernameSolicita: usernameSchema, usernameAmigo: usernameSchema }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ msg: 'Datos inválidos' });
   const { usernameSolicita, usernameAmigo } = parsed.data;
-  
-  await Usuario.updateOne({ username: usernameSolicita }, { $pull: { amigos: { username: usernameAmigo } } });
-  await Usuario.updateOne({ username: usernameAmigo }, { $pull: { amigos: { username: usernameSolicita } } });
 
-  res.json({ msg: 'Amigo eliminado' });
+  const ok = await removerRelacionAmistad(res, usernameSolicita, usernameAmigo);
+  if (ok) res.json({ msg: 'Amigo eliminado' });
 };
 
 export const obtenerAmigos = async (req, res) => {
