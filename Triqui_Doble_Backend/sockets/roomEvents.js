@@ -1,6 +1,6 @@
 import { redisClient } from '../config/db.js';
 import * as gameController from '../controllers/game.js';
-import { GameRole } from '../utils/constants.js';
+import { GameRole, SOCKET_ERROR_EVENT } from '../utils/constants.js';
 import { socketWrapper } from '../utils/socketWrapper.js';
 import { turnTimeouts, resetearTimeoutInactividad, iniciarTimeoutTurno, emitirSalasDisponibles } from '../services/roomService.js';
 
@@ -84,7 +84,7 @@ export const handleRoomEvents = (io, socket) => {
   socket.on('crearSala', socketWrapper(socket, async ({ roomId, username, configuracion }) => {
     const juegoExistente = await redisClient.get(`juego:${roomId}`);
     if (juegoExistente) {
-      socket.emit('error', 'La sala ya existe');
+      socket.emit(SOCKET_ERROR_EVENT, { msg: 'La sala ya existe', tipo: 'modal' });
       return;
     }
 
@@ -134,7 +134,7 @@ export const handleRoomEvents = (io, socket) => {
     const juegoJson = await redisClient.get(`juego:${roomId}`);
 
     if (!juegoJson) {
-      socket.emit('error', 'La sala no existe');
+      socket.emit(SOCKET_ERROR_EVENT, { msg: 'La sala no existe', tipo: 'modal' });
       return;
     }
 
@@ -207,7 +207,7 @@ export const handleRoomEvents = (io, socket) => {
   socket.on('reconectar', socketWrapper(socket, async ({ roomId, username }) => {
     const juegoJson = await redisClient.get(`juego:${roomId}`);
     if (!juegoJson) {
-      socket.emit('error', 'La partida ya no existe');
+      socket.emit(SOCKET_ERROR_EVENT, { msg: 'La partida ya no existe', tipo: 'modal' });
       return;
     }
 

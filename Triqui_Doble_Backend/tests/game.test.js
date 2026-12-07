@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { patronesGanadores, mapeoPatrones, verificarGanador, iniciarEstadoJuego, movimiento, rendirse } from '../controllers/game.js';
-import { leaveGameRooms, procesarAbandonoSala } from '../sockets/roomEvents.js';
+import { leaveGameRooms, procesarAbandonoSala, handleRoomEvents } from '../sockets/roomEvents.js';
 import { procesarDesconexionSala, handleDisconnectEvents } from '../sockets/disconnectEvents.js';
 import { procesarReiniciarJuego } from '../sockets/gameEvents.js';
 import { timeoutsInactividad } from '../services/roomService.js';
-import { GameRole } from '../utils/constants.js';
+import { GameRole, SOCKET_ERROR_EVENT } from '../utils/constants.js';
+import { socketWrapper } from '../utils/socketWrapper.js';
 
 if (typeof Map.groupBy !== 'function') {
   Map.groupBy = (items, callback) => {
@@ -656,6 +657,55 @@ describe('Tests de caracterización del motor de juego', () => {
       expect(clavesGuardadas).toEqual(['juego:SALA_1', 'juego:SALA_2']);
       redisMock.set.mock.calls.forEach(([, valor]) => {
         expect(JSON.parse(valor).jugadores.O).toBeNull();
+      });
+    });
+  });
+
+  describe('socketWrapper y errores unificados · Evento error_servidor', () => {
+    it('captura errores inesperados en handlers y emite error_servidor con mensaje genérico', async () => {
+      const mockSocket = { id: 'sock-err', emit: vi.fn() };
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const wrapped = socketWrapper(mockSocket, async () => {
+        throw new Error('Fallo interno de Redis');
+      });
+
+      await wrapped();
+
+      expect(mockSocket.emit).toHaveBeenCalledTimes(1);
+      expect(mockSocket.emit).toHaveBeenCalledWith(
+        SOCKET_ERROR_EVENT,
+        'Ocurrió un error inesperado en el servidor.'
+      );
+      consoleSpy.mockRestore();
+    });
+
+    it('emite error_servidor unificado (en lugar de "error") en validaciones de sala', async () => {
+      const handlers = {};
+      const mockSocket = {
+        id: 'sock-1',
+        rooms: new Set(['sock-1']),
+        on: vi.fn((ev, fn) => { handlers[ev] = fn; }),
+        emit: vi.fn()
+      };
+      const mockIo = { to: vi.fn(() => ({ emit: vi.fn() })), emit: vi.fn() };
+
+      handleRoomEvents(mockIo, mockSocket);
+
+      redisMock.get.mockResolvedValueOnce(JSON.stringify({ sala: 'DUP' }));
+      await handlers['crearSala']({ roomId: 'DUP', username: 'Diego' });
+
+      redisMock.get.mockResolvedValueOnce(null);
+      await handlers['unirseASala']({ roomId: 'NO_EXISTE', username: 'Diego' });
+
+      expect(mockSocket.emit).not.toHaveBeenCalledWith('error', expect.anything());
+      expect(mockSocket.emit).toHaveBeenNthCalledWith(1, SOCKET_ERROR_EVENT, {
+        msg: 'La sala ya existe',
+        tipo: 'modal'
+      });
+      expect(mockSocket.emit).toHaveBeenNthCalledWith(2, SOCKET_ERROR_EVENT, {
+        msg: 'La sala no existe',
+        tipo: 'modal'
       });
     });
   });

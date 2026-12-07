@@ -1,7 +1,7 @@
 import { redisClient } from '../config/db.js';
 import * as gameController from '../controllers/game.js';
 import { socketWrapper } from '../utils/socketWrapper.js';
-import { GameRole } from '../utils/constants.js';
+import { GameRole, SOCKET_ERROR_EVENT } from '../utils/constants.js';
 import { turnTimeouts, resetearTimeoutInactividad, iniciarTimeoutTurno, emitirSalasDisponibles } from '../services/roomService.js';
 import { jugarTurnoBot } from '../services/botService.js';
 
@@ -150,7 +150,7 @@ export const handleGameEvents = (io, socket) => {
     const contrincante = equipo === 'X' ? 'O' : 'X';
     
     if (juego.skins[contrincante][tipo] === valor) {
-      socket.emit('error', 'Esa opción ya fue elegida por el oponente');
+      socket.emit(SOCKET_ERROR_EVENT, { msg: 'Esa opción ya fue elegida por el oponente', tipo: 'modal' });
       return;
     }
     

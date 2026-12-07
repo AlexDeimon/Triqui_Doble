@@ -192,8 +192,11 @@ export class WebsocketService {
       });
     });
 
-    this.socket.on('error', (msg: string) => {
+    this.socket.on('error_servidor', (payload: string | { msg: string; tipo?: 'toast' | 'modal' }) => {
       this.ngZone.run(() => {
+        const msg = typeof payload === 'string' ? payload : payload?.msg || 'Ocurrió un error inesperado en el servidor.';
+        const tipo = typeof payload === 'string' ? 'toast' : (payload?.tipo ?? 'toast');
+
         if (this.isReconnecting && (msg === 'La partida ya no existe' || msg === 'La sala no existe')) {
           console.log('Reconexión fallida (sala no existe). Limpiando sala.');
           this.roomId = '';
@@ -213,14 +216,29 @@ export class WebsocketService {
         }
 
         this.isReconnecting = false;
-        Swal.fire({
-          title: 'Error',
-          text: msg,
-          icon: 'error',
+
+        if (tipo === 'modal') {
+          Swal.fire({
+            title: 'Error',
+            text: msg,
+            icon: 'error',
+            background: '#16213e',
+            color: '#fff',
+            confirmButtonColor: '#e94560'
+          });
+          return;
+        }
+
+        const Toast = Swal.mixin({
+          toast: true,
+          position: 'top-end',
+          showConfirmButton: false,
+          timer: 4000,
+          timerProgressBar: true,
           background: '#16213e',
-          color: '#fff',
-          confirmButtonColor: '#e94560'
+          color: '#fff'
         });
+        Toast.fire({ icon: 'error', title: msg });
       });
     });
 

@@ -9,3 +9,5 @@ export const GameRole = {
   ESPECTADOR: 'Espectador'
 };
 Object.freeze(GameRole);
+
+export const SOCKET_ERROR_EVENT = 'error_servidor';
