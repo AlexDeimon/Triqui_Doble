@@ -709,4 +709,87 @@ describe('Tests de caracterización del motor de juego', () => {
       });
     });
   });
+
+  describe('Espectadores · Limpieza al desconectar/salir y upsert en reconectar', () => {
+    it('elimina al espectador de Redis y emite actualizarJuego al desconectarse', async () => {
+      const partida = crearPartidaLista();
+      partida.espectadores = [
+        { username: 'esp1', socketId: 'sock-esp-1' },
+        { username: 'esp2', socketId: 'sock-esp-2' }
+      ];
+      redisMock.get.mockResolvedValueOnce(JSON.stringify(partida));
+
+      const ioToEmit = vi.fn();
+      const mockSocket = { id: 'sock-esp-1', to: vi.fn(() => ({ emit: vi.fn() })) };
+      const mockIo = { to: vi.fn(() => ({ emit: ioToEmit })), emit: vi.fn() };
+
+      await procesarDesconexionSala(mockIo, mockSocket, 'SALA_TEST');
+
+      expect(redisMock.set).toHaveBeenCalledTimes(1);
+      const savedState = JSON.parse(redisMock.set.mock.calls[0][1]);
+      expect(savedState.espectadores).toEqual([{ username: 'esp2', socketId: 'sock-esp-2' }]);
+      expect(ioToEmit).toHaveBeenCalledWith(
+        'actualizarJuego',
+        expect.objectContaining({ espectadores: [{ username: 'esp2', socketId: 'sock-esp-2' }] })
+      );
+    });
+
+    it('hace upsert del espectador en reconectar tras haber sido limpiado al desconectarse', async () => {
+      const partida = crearPartidaLista();
+      partida.espectadores = [{ username: 'esp2', socketId: 'sock-esp-2' }];
+      redisMock.get.mockResolvedValueOnce(JSON.stringify(partida));
+
+      const handlers = {};
+      const ioToEmit = vi.fn();
+      const mockSocket = {
+        id: 'sock-esp-1-nuevo',
+        rooms: new Set(['sock-esp-1-nuevo']),
+        on: vi.fn((ev, fn) => { handlers[ev] = fn; }),
+        emit: vi.fn(),
+        join: vi.fn(),
+        leave: vi.fn()
+      };
+      const mockIo = { to: vi.fn(() => ({ emit: ioToEmit })), emit: vi.fn() };
+
+      handleRoomEvents(mockIo, mockSocket);
+      await handlers['reconectar']({ roomId: 'SALA_TEST', username: 'esp1' });
+
+      clearTimeout(timeoutsInactividad.get('SALA_TEST'));
+      timeoutsInactividad.delete('SALA_TEST');
+
+      const savedState = JSON.parse(redisMock.set.mock.calls[0][1]);
+      expect(savedState.espectadores).toEqual([
+        { username: 'esp2', socketId: 'sock-esp-2' },
+        { username: 'esp1', socketId: 'sock-esp-1-nuevo' }
+      ]);
+      expect(mockSocket.emit).toHaveBeenCalledWith('salaUnida', {
+        roomId: 'SALA_TEST',
+        jugador: GameRole.ESPECTADOR
+      });
+    });
+
+    it('salirEspectador elimina al espectador de Redis y notifica actualizarJuego', async () => {
+      const partida = crearPartidaLista();
+      partida.espectadores = [{ username: 'esp1', socketId: 'sock-esp-1' }];
+      redisMock.get.mockResolvedValueOnce(JSON.stringify(partida));
+
+      const handlers = {};
+      const ioToEmit = vi.fn();
+      const mockSocket = {
+        id: 'sock-esp-1',
+        rooms: new Set(['sock-esp-1', 'SALA_TEST']),
+        on: vi.fn((ev, fn) => { handlers[ev] = fn; }),
+        leave: vi.fn()
+      };
+      const mockIo = { to: vi.fn(() => ({ emit: ioToEmit })), emit: vi.fn() };
+
+      handleRoomEvents(mockIo, mockSocket);
+      await handlers['salirEspectador']('SALA_TEST');
+
+      expect(mockSocket.leave).toHaveBeenCalledWith('SALA_TEST');
+      const savedState = JSON.parse(redisMock.set.mock.calls[0][1]);
+      expect(savedState.espectadores).toEqual([]);
+      expect(ioToEmit).toHaveBeenCalledWith('actualizarJuego', expect.objectContaining({ espectadores: [] }));
+    });
+  });
 });

@@ -18,6 +18,7 @@ export const procesarAbandonoSala = async (io, socket, roomId) => {
     if (juego.espectadores && juego.espectadores.some(e => e.socketId === socket.id)) {
       juego.espectadores = juego.espectadores.filter(e => e.socketId !== socket.id);
       await redisClient.set(`juego:${roomId}`, JSON.stringify(juego));
+      io.to(roomId).emit('actualizarJuego', juego);
       console.log(`Espectador ${socket.id} ha salido de la sala ${roomId}`);
     }
     return;
@@ -213,7 +214,7 @@ export const handleRoomEvents = (io, socket) => {
 
     const juego = JSON.parse(juegoJson);
     let rol = Object.keys(juego.usernames).find(r => juego.usernames[r] === username);
-    if (!rol && juego.espectadores && juego.espectadores.some((e) => e.username === username)) rol = GameRole.ESPECTADOR;
+    if (!rol && username) rol = GameRole.ESPECTADOR;
 
     if (rol) {
       console.log(`Jugador ${username} (${rol}) reconectado a sala ${roomId}`);
@@ -227,8 +228,13 @@ export const handleRoomEvents = (io, socket) => {
         juego.jugadores[rol] = socket.id;
         
       } else {
+        if (!juego.espectadores) juego.espectadores = [];
         const esp = juego.espectadores.find((e) => e.username === username);
-        if (esp) esp.socketId = socket.id;
+        if (esp) {
+          esp.socketId = socket.id;
+        } else {
+          juego.espectadores.push({ username, socketId: socket.id });
+        }
       }
 
       if (rol !== GameRole.ESPECTADOR && juego.estado === 'jugando' && juego.configuracion && juego.configuracion.temporizador && !juego.ganador) {
@@ -266,17 +272,7 @@ export const handleRoomEvents = (io, socket) => {
   }));
 
   socket.on('salirEspectador', socketWrapper(socket, async (roomId) => {
-    socket.leave(roomId);
-    
-    const juegoJson = await redisClient.get(`juego:${roomId}`);
-    if (juegoJson) {
-      const juego = JSON.parse(juegoJson);
-      if (juego.espectadores) {
-        juego.espectadores = juego.espectadores.filter(e => e.socketId !== socket.id);
-        await redisClient.set(`juego:${roomId}`, JSON.stringify(juego));
-      }
-    }
-    console.log(`Espectador ${socket.id} ha salido de la sala ${roomId}`);
+    await procesarAbandonoSala(io, socket, roomId);
   }));
 
   socket.on('abandonarSala', socketWrapper(socket, async (roomId) => {

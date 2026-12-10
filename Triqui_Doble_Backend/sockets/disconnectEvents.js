@@ -11,6 +11,9 @@ export const procesarDesconexionSala = async (io, socket, roomId) => {
 
   if (!rol) {
     if (juego.espectadores && juego.espectadores.some(e => e.socketId === socket.id)) {
+      juego.espectadores = juego.espectadores.filter(e => e.socketId !== socket.id);
+      await redisClient.set(`juego:${roomId}`, JSON.stringify(juego));
+      io.to(roomId).emit('actualizarJuego', juego);
       console.log(`Espectador de sala ${roomId} desconectado.`);
     }
     return;
