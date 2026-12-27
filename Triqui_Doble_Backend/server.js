@@ -10,7 +10,9 @@ import { connectDB } from './config/db.js';
 import userRouter from './routes/user.js';
 import { initializeSockets } from './sockets/socketManager.js';
 import { errorHandler } from './middlewares/errorHandler.js';
+import { getJwtSecret } from './middlewares/auth.js';
 
+getJwtSecret();
 connectDB();
 redisClient.on('error', err => console.log('Redis Client Error', err));
 await redisClient.connect().catch(err => console.error('Error inicial conectando a Redis', err));

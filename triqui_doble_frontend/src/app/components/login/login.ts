@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { WebsocketService } from '../../services/websocket';
+import { SessionService } from '../../services/session';
 import Swal from 'sweetalert2';
 
 @Component({
@@ -18,21 +19,21 @@ export class LoginComponent implements OnInit {
   usuarioRegistrado: boolean = true;
   primerLogin: boolean = false;
 
-  constructor(private router: Router, private websocketService: WebsocketService) { }
+  constructor(
+    private router: Router,
+    private websocketService: WebsocketService,
+    private sessionService: SessionService
+  ) { }
 
   ngOnInit() {
-    if(this.verificarUsuario()){
+    if (this.verificarUsuario()) {
       this.router.navigate(['/lobby']);
     }
   }
 
-  verificarUsuario = ():boolean => {
-  const usuario = localStorage.getItem('triqui_username');
-  if (usuario) {
-    return true;
+  verificarUsuario = (): boolean => {
+    return this.sessionService.isAuthenticated();
   }
-  return false;
-}
 
   onSubmit() {
     if (this.usuarioRegistrado) {

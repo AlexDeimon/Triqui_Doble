@@ -3,6 +3,15 @@ import { Usuario } from '../models/user.js';
 import { Partidas } from '../models/game.js';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
+import { signAuthToken } from '../middlewares/auth.js';
+
+const resolverActorAutenticado = (req, bodyUsername) => {
+  if (!req.user?.username) return bodyUsername;
+  if (bodyUsername !== undefined && bodyUsername !== req.user.username) {
+    return null;
+  }
+  return req.user.username;
+};
 
 const escapeRegExp = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -93,7 +102,8 @@ export const login = async (req, res) => {
     return res.status(400).json({ msg: 'Credenciales inválidas' });
   }
 
-  res.json({ msg: 'Login exitoso', username: user.username });
+  const token = signAuthToken(user);
+  res.json({ msg: 'Login exitoso', username: user.username, token });
 };
 
 export const actualizarEstadisticas = async (username, resultado, puntaje) => {
@@ -140,7 +150,11 @@ export const historialJugador = async (req, res) => {
 };
 
 export const buscarUsuarios = async (req, res) => {
-  const { query, requester } = req.params;
+  const { query, requester: paramRequester } = req.params;
+  const requester = resolverActorAutenticado(req, paramRequester);
+  if (requester === null) {
+    return res.status(403).json({ msg: 'No autorizado' });
+  }
   if (typeof query !== 'string' || typeof requester !== 'string' || query.length > 20) {
     return res.status(400).json({ msg: 'Parámetros inválidos' });
   }
@@ -158,7 +172,14 @@ export const buscarUsuarios = async (req, res) => {
 };
 
 export const enviarSolicitudAmistad = async (req, res) => {
-  const parsed = z.object({ usernameOrigen: usernameSchema, usernameDestino: usernameSchema }).safeParse(req.body);
+  const body = req.body ?? {};
+  const actor = resolverActorAutenticado(req, body.usernameOrigen);
+  if (actor === null) return res.status(403).json({ msg: 'No autorizado' });
+
+  const parsed = z.object({ usernameOrigen: usernameSchema, usernameDestino: usernameSchema }).safeParse({
+    usernameOrigen: actor,
+    usernameDestino: body.usernameDestino
+  });
   if (!parsed.success) return res.status(400).json({ msg: 'Datos inválidos' });
   const { usernameOrigen, usernameDestino } = parsed.data;
 
@@ -193,7 +214,14 @@ export const enviarSolicitudAmistad = async (req, res) => {
 };
 
 export const aceptarSolicitudAmistad = async (req, res) => {
-  const parsed = z.object({ usernameAcepta: usernameSchema, usernameAmigo: usernameSchema }).safeParse(req.body);
+  const body = req.body ?? {};
+  const actor = resolverActorAutenticado(req, body.usernameAcepta);
+  if (actor === null) return res.status(403).json({ msg: 'No autorizado' });
+
+  const parsed = z.object({ usernameAcepta: usernameSchema, usernameAmigo: usernameSchema }).safeParse({
+    usernameAcepta: actor,
+    usernameAmigo: body.usernameAmigo
+  });
   if (!parsed.success) return res.status(400).json({ msg: 'Datos inválidos' });
   const { usernameAcepta, usernameAmigo } = parsed.data;
 
@@ -227,7 +255,14 @@ export const aceptarSolicitudAmistad = async (req, res) => {
 };
 
 export const rechazarSolicitudAmistad = async (req, res) => {
-  const parsed = z.object({ usernameRechaza: usernameSchema, usernameAmigo: usernameSchema }).safeParse(req.body);
+  const body = req.body ?? {};
+  const actor = resolverActorAutenticado(req, body.usernameRechaza);
+  if (actor === null) return res.status(403).json({ msg: 'No autorizado' });
+
+  const parsed = z.object({ usernameRechaza: usernameSchema, usernameAmigo: usernameSchema }).safeParse({
+    usernameRechaza: actor,
+    usernameAmigo: body.usernameAmigo
+  });
   if (!parsed.success) return res.status(400).json({ msg: 'Datos inválidos' });
   const { usernameRechaza, usernameAmigo } = parsed.data;
 
@@ -236,7 +271,14 @@ export const rechazarSolicitudAmistad = async (req, res) => {
 };
 
 export const eliminarAmigo = async (req, res) => {
-  const parsed = z.object({ usernameSolicita: usernameSchema, usernameAmigo: usernameSchema }).safeParse(req.body);
+  const body = req.body ?? {};
+  const actor = resolverActorAutenticado(req, body.usernameSolicita);
+  if (actor === null) return res.status(403).json({ msg: 'No autorizado' });
+
+  const parsed = z.object({ usernameSolicita: usernameSchema, usernameAmigo: usernameSchema }).safeParse({
+    usernameSolicita: actor,
+    usernameAmigo: body.usernameAmigo
+  });
   if (!parsed.success) return res.status(400).json({ msg: 'Datos inválidos' });
   const { usernameSolicita, usernameAmigo } = parsed.data;
 
@@ -245,7 +287,10 @@ export const eliminarAmigo = async (req, res) => {
 };
 
 export const obtenerAmigos = async (req, res) => {
-  const parsed = usernameSchema.safeParse(req.params.username);
+  const actor = resolverActorAutenticado(req, req.params.username);
+  if (actor === null) return res.status(403).json({ msg: 'No autorizado' });
+
+  const parsed = usernameSchema.safeParse(actor);
   if (!parsed.success) return res.status(400).json({ msg: 'Usuario inválido' });
   const username = parsed.data;
 
@@ -324,10 +369,14 @@ export const obtenerPerfil = async (req, res) => {
 };
 
 export const actualizarPerfil = async (req, res) => {
+  const body = req.body ?? {};
+  const actor = resolverActorAutenticado(req, body.username);
+  if (actor === null) return res.status(403).json({ msg: 'No autorizado' });
+
   const parsed = z.object({
     username: usernameSchema,
     profileImage: z.string().trim().min(1).max(10)
-  }).safeParse(req.body);
+  }).safeParse({ username: actor, profileImage: body.profileImage });
   if (!parsed.success) return res.status(400).json({ msg: 'Datos inválidos' });
   const { username, profileImage } = parsed.data;
 

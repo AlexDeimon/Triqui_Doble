@@ -684,6 +684,7 @@ describe('Tests de caracterización del motor de juego', () => {
       const handlers = {};
       const mockSocket = {
         id: 'sock-1',
+        data: { username: 'Diego' },
         rooms: new Set(['sock-1']),
         on: vi.fn((ev, fn) => { handlers[ev] = fn; }),
         emit: vi.fn()
@@ -743,6 +744,7 @@ describe('Tests de caracterización del motor de juego', () => {
       const ioToEmit = vi.fn();
       const mockSocket = {
         id: 'sock-esp-1-nuevo',
+        data: { username: 'esp1' },
         rooms: new Set(['sock-esp-1-nuevo']),
         on: vi.fn((ev, fn) => { handlers[ev] = fn; }),
         emit: vi.fn(),

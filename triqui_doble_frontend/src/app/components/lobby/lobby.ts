@@ -63,8 +63,8 @@ export class LobbyComponent implements OnInit, OnDestroy {
         didClose: () => unregisterSwal()
       });
     }
-    if(this.verificarUsuario()){
-      this.websocketService.identificar();
+    if (this.verificarUsuario()) {
+      this.websocketService.actualizarAmigos();
     }
     else{
       this.router.navigate(['/login']);

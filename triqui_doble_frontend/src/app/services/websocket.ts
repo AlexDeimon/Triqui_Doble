@@ -5,6 +5,7 @@ import { HttpClient } from '@angular/common/http';
 import { estadoJuego, GameRole } from '../models/game';
 import { environment } from '../../environments/environment';
 import { Router } from '@angular/router';
+import { SessionService } from './session';
 import Swal from 'sweetalert2';
 
 @Injectable({
@@ -21,23 +22,31 @@ export class WebsocketService {
   public gameState = signal<estadoJuego | null>(null);
   public salasPublicas = signal<any[]>([]);
   public myRole = signal<GameRole | ''>('');
-  public loading = signal<boolean>(true);
+  public loading = signal<boolean>(false);
   public isReconnecting: boolean = false;
   public timeOffset: number = 0;
   public amigos = signal<any[]>([]);
   public amigosOnline = signal<Set<string>>(new Set());
 
-  constructor(private http: HttpClient, private router: Router, private ngZone: NgZone) {
-    this.socket = io(this.url);
+  constructor(
+    private http: HttpClient,
+    private router: Router,
+    private ngZone: NgZone,
+    private session: SessionService
+  ) {
+    this.socket = io(this.url, {
+      autoConnect: false,
+      auth: (cb) => cb({ token: this.session.token() })
+    });
 
-    const savedUser = localStorage.getItem('triqui_username');
-    if (savedUser) {
-      this.username = savedUser;
-    }
-
-    const savedRoom = localStorage.getItem('triqui_roomId');
-    if (savedRoom) {
-      this.roomId = savedRoom;
+    if (this.session.isAuthenticated()) {
+      this.username = this.session.username();
+      const savedRoom = localStorage.getItem('triqui_roomId');
+      if (savedRoom) {
+        this.roomId = savedRoom;
+      }
+      this.loading.set(true);
+      this.socket.connect();
     }
 
     this.socket.on('connect', () => {
@@ -46,15 +55,12 @@ export class WebsocketService {
         this.loading.set(false);
 
         this.sincronizarReloj();
-
-        if (this.username) {
-          this.identificar();
-        }
+        this.actualizarAmigos();
 
         if (this.roomId && this.username) {
           console.log('Intentando reconectar a sala:', this.roomId);
           this.isReconnecting = true;
-          this.socket.emit('reconectar', { roomId: this.roomId, username: this.username });
+          this.socket.emit('reconectar', { roomId: this.roomId });
         }
       });
     });
@@ -79,13 +85,18 @@ export class WebsocketService {
     this.socket.on('disconnect', () => {
       this.ngZone.run(() => {
         console.log('Desconectado del servidor');
-        this.loading.set(true);
+        this.loading.set(this.session.isAuthenticated());
       });
     });
 
-    this.socket.on('connect_error', () => {
+    this.socket.on('connect_error', (err: Error) => {
       this.ngZone.run(() => {
-        this.loading.set(true);
+        if (err?.message === 'unauthorized') {
+          console.warn('Socket no autorizado. Cerrando sesión.');
+          this.logout();
+          return;
+        }
+        this.loading.set(this.session.isAuthenticated());
       });
     });
 
@@ -335,11 +346,15 @@ export class WebsocketService {
   }
 
   login(username: string, password: string): Observable<any> {
-    return this.http.post(`${this.url}/login`, { username, password }).pipe(
-      tap(() => {
-        this.username = username;
-        localStorage.setItem('triqui_username', username);
-        this.identificar();
+    return this.http.post<{ msg: string; username: string; token: string }>(`${this.url}/login`, { username, password }).pipe(
+      tap((res) => {
+        this.username = res.username || username;
+        this.session.setSession(this.username, res.token);
+        this.loading.set(true);
+        if (this.socket.connected) {
+          this.socket.disconnect();
+        }
+        this.socket.connect();
       })
     );
   }
@@ -349,11 +364,11 @@ export class WebsocketService {
   }
 
   crearSala(roomId: string, configuracion?: any) {
-    this.socket.emit('crearSala', { roomId, username: this.username, configuracion });
+    this.socket.emit('crearSala', { roomId, configuracion });
   }
 
   unirseSala(roomId: string) {
-    this.socket.emit('unirseASala', { roomId, username: this.username });
+    this.socket.emit('unirseASala', { roomId });
   }
 
   toggleListo() {
@@ -419,13 +434,6 @@ export class WebsocketService {
     if (this.roomId) {
       this.abandonarSalaLocal();
       this.router.navigate(['/lobby'], { replaceUrl: true });
-    }
-  }
-
-  identificar() {
-    if (this.username) {
-      this.socket.emit('identificar', this.username);
-      this.actualizarAmigos();
     }
   }
 
@@ -506,11 +514,20 @@ export class WebsocketService {
   }
 
   logout() {
-    this.socket.emit('logout');
+    if (this.socket.connected) {
+      this.socket.emit('logout');
+    }
+    this.session.clearSession();
     this.username = '';
-    localStorage.removeItem('triqui_username');
-    localStorage.removeItem('triqui_roomId');
-    this.router.navigate(['/login']);
+    this.roomId = '';
+    this.isReconnecting = false;
+    this.gameState.set(null);
+    this.myRole.set('');
+    this.amigos.set([]);
+    this.amigosOnline.set(new Set());
+    this.loading.set(false);
+    this.socket.disconnect();
+    this.router.navigate(['/login'], { replaceUrl: true });
   }
 
   notificarSolicitudAceptada(toUsername: string) {
@@ -526,6 +543,6 @@ export class WebsocketService {
   }
 
   enviarMensajeChat(roomId: string, username: string, mensaje: string) {
-    this.socket.emit('enviarMensajeChat', { roomId, username, mensaje });
+    this.socket.emit('enviarMensajeChat', { roomId, mensaje });
   }
 }

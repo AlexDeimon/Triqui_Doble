@@ -3,42 +3,43 @@ import { socketWrapper } from '../utils/socketWrapper.js';
 
 export const onlineUsers = new Map();
 
-export const handleFriendsEvents = (io, socket) => {
-  socket.on('identificar', async (username) => {
-    if (username) {
-      socket.data.username = username;
-      socket.join(`user:${username}`);
-      
-      if (!onlineUsers.has(username)) {
-        onlineUsers.set(username, new Set());
-        console.log(`Usuario online: ${username}`);
-        notifyFriendStatus(io, username, true);
-      }
-      onlineUsers.get(username).add(socket.id);
+export const registrarConexionUsuario = async (io, socket) => {
+  const username = socket.data?.username;
+  if (!username) return;
 
-      try {
-        const user = await Usuario.findOne({ username });
-        if (user && user.amigos) {
-          const isFirstSocket = onlineUsers.get(username).size === 1;
-          
-          user.amigos.forEach(friend => {
-            if (friend.estado === 'pendiente' && isFirstSocket) {
-              socket.emit('nuevaSolicitud', { from: friend.username });
-            }
-            
-            if (friend.estado === 'aceptado' && onlineUsers.has(friend.username)) {
-              socket.emit('amigoStatus', {
-                username: friend.username,
-                isOnline: true
-              });
-            }
+  socket.join(`user:${username}`);
+
+  if (!onlineUsers.has(username)) {
+    onlineUsers.set(username, new Set());
+    console.log(`Usuario online: ${username}`);
+    notifyFriendStatus(io, username, true);
+  }
+  onlineUsers.get(username).add(socket.id);
+
+  try {
+    const user = await Usuario.findOne({ username });
+    if (user && user.amigos) {
+      const isFirstSocket = onlineUsers.get(username).size === 1;
+
+      user.amigos.forEach(friend => {
+        if (friend.estado === 'pendiente' && isFirstSocket) {
+          socket.emit('nuevaSolicitud', { from: friend.username });
+        }
+
+        if (friend.estado === 'aceptado' && onlineUsers.has(friend.username)) {
+          socket.emit('amigoStatus', {
+            username: friend.username,
+            isOnline: true
           });
         }
-      } catch (error) {
-        console.error('Error enviando estados iniciales de amigos:', error);
-      }
+      });
     }
-  });
+  } catch (error) {
+    console.error('Error enviando estados iniciales de amigos:', error);
+  }
+};
+
+export const handleFriendsEvents = (io, socket) => {
 
   socket.on('invitarAmigo', socketWrapper(socket, async ({ friendUsername, roomId }) => {
     if (onlineUsers.has(friendUsername)) {

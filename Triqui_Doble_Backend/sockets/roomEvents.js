@@ -82,7 +82,12 @@ export const leaveGameRooms = async (socket, keepRoomId = null, io = null) => {
 };
 
 export const handleRoomEvents = (io, socket) => {
-  socket.on('crearSala', socketWrapper(socket, async ({ roomId, username, configuracion }) => {
+  socket.on('crearSala', socketWrapper(socket, async ({ roomId, configuracion }) => {
+    const username = socket.data?.username;
+    if (!username) {
+      socket.emit(SOCKET_ERROR_EVENT, { msg: 'No autorizado', tipo: 'modal' });
+      return;
+    }
     const juegoExistente = await redisClient.get(`juego:${roomId}`);
     if (juegoExistente) {
       socket.emit(SOCKET_ERROR_EVENT, { msg: 'La sala ya existe', tipo: 'modal' });
@@ -131,7 +136,12 @@ export const handleRoomEvents = (io, socket) => {
     await emitirSalasDisponibles(io);
   }));
 
-  socket.on('unirseASala', socketWrapper(socket, async ({ roomId, username }) => {
+  socket.on('unirseASala', socketWrapper(socket, async ({ roomId }) => {
+    const username = socket.data?.username;
+    if (!username) {
+      socket.emit(SOCKET_ERROR_EVENT, { msg: 'No autorizado', tipo: 'modal' });
+      return;
+    }
     const juegoJson = await redisClient.get(`juego:${roomId}`);
 
     if (!juegoJson) {
@@ -205,7 +215,12 @@ export const handleRoomEvents = (io, socket) => {
     }
   }));
 
-  socket.on('reconectar', socketWrapper(socket, async ({ roomId, username }) => {
+  socket.on('reconectar', socketWrapper(socket, async ({ roomId }) => {
+    const username = socket.data?.username;
+    if (!username) {
+      socket.emit(SOCKET_ERROR_EVENT, { msg: 'No autorizado', tipo: 'modal' });
+      return;
+    }
     const juegoJson = await redisClient.get(`juego:${roomId}`);
     if (!juegoJson) {
       socket.emit(SOCKET_ERROR_EVENT, { msg: 'La partida ya no existe', tipo: 'modal' });
@@ -279,8 +294,9 @@ export const handleRoomEvents = (io, socket) => {
     await procesarAbandonoSala(io, socket, roomId);
   }));
 
-  socket.on('enviarMensajeChat', socketWrapper(socket, async ({ roomId, username, mensaje }) => {
-    if (!roomId || !mensaje || !mensaje.trim()) return;
+  socket.on('enviarMensajeChat', socketWrapper(socket, async ({ roomId, mensaje }) => {
+    const username = socket.data?.username;
+    if (!username || !roomId || !mensaje || !mensaje.trim()) return;
     const msgObj = { username, mensaje: mensaje.trim(), time: Date.now() };
     
     const juegoJson = await redisClient.get(`juego:${roomId}`);
